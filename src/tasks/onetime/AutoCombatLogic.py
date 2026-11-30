@@ -1,8 +1,6 @@
-import sys
 import traceback
-from contextlib import contextmanager
+from contextlib import nullcontext
 from math import isfinite
-from threading import Event
 
 from ok import TaskDisabledException
 
@@ -30,43 +28,6 @@ from src.image.recommend_skill_detector import get_recommend_skill_detector
 from src.tasks.onetime.TimedCombatLogic import TimedCombatLogic
 
 
-@contextmanager
-def combat_stop_hotkey(task):
-    """Listen for a manual abort while an automated fight owns the executor."""
-    executor = getattr(task, "executor", None)
-    owner = getattr(executor, "current_task", None)
-    if sys.platform != "win32" or owner is None:
-        yield
-        return
-
-    from pynput.keyboard import GlobalHotKeys
-
-    stopped = Event()
-
-    def stop_combat():
-        if stopped.is_set() or executor.current_task is not owner:
-            return
-        stopped.set()
-        owner.disable()
-        owner.unpause()
-        for trigger in executor.trigger_tasks:
-            if trigger is not owner and type(trigger).__name__ == "AutoCombatTask" and trigger.enabled:
-                trigger.disable()
-        task.log_info("Alt+A pressed. Automated combat stopped for manual control.")
-
-    def physical_key_only(_message, data):
-        return not data.flags & 0x10  # LLKHF_INJECTED
-
-    listener = GlobalHotKeys({"<alt>+a": stop_combat}, win32_event_filter=physical_key_only)
-    listener.start()
-    try:
-        yield
-    finally:
-        listener.stop()
-    if stopped.is_set():
-        raise TaskDisabledException()
-
-
 class _TaskProbe:
     """CondProbe 适配器：把 task 的检测方法适配为 rotation_ast 的探针接口。"""
 
@@ -85,8 +46,10 @@ class _TaskProbe:
             )
         )
 
-    def skill_count(self) -> int:
-        return self._task.get_skill_bar_count()
+    def skill_progress(self) -> float:
+        # 精细进度（0..3 浮点，-1 未检测到）；不要换成 get_skill_bar_count()，
+        # 那个是取整结果，会把「技力≥1.5」之类的小数条件抹平。
+        return self._task.get_skill_bar_progress()
 
 
 class AutoCombatLogic:
@@ -536,7 +499,17 @@ class AutoCombatLogic:
             task.sleep(0.5)
             return False
 
-        with combat_stop_hotkey(task):
+        # Alt+A 由 AutoCombatTask 统一监听；无执行器（单元测试/离线调用）时不挂载快捷键。
+        executor = getattr(task, "executor", None)
+        hotkey_scope = next(
+            (
+                trigger.combat_hotkey_scope(executor.current_task)
+                for trigger in getattr(executor, "trigger_tasks", ())
+                if type(trigger).__name__ == "AutoCombatTask"
+            ),
+            nullcontext(),
+        )
+        with hotkey_scope:
             return self._run_confirmed_combat(burst_delay, no_battle, deadline)
 
     @without_learning("battle")

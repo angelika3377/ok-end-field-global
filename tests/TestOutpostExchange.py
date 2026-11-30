@@ -24,12 +24,15 @@ class TestOutpostExchange(unittest.TestCase):
         )
         feature.box = SimpleNamespace(top=object(), top_left=object())
         feature.log_info = Mock()
-        feature.box_of_screen = Mock(return_value=object())
+        feature.box_of_screen = Mock(return_value=SimpleNamespace(height=500))
         feature.wait_click_ocr = Mock(return_value=True)
 
         def collect_ocr(*args, match=None, **kwargs):
             """复制原始识别框，并按调用参数执行框架的真实文本过滤。"""
             boxes = [copy(box) for box in available_goods]
+            for row, box in enumerate(boxes):
+                if not hasattr(box, "y"):
+                    box.y = 100 + row * 80  # 卡片纵坐标，供滚动到底判定比较
             return boxes if match is None else find_boxes_by_name(boxes, match)
 
         # 页签标题、「更换」按钮和选择面板都必须先被确认可见，才会进入兑换流程。
@@ -44,6 +47,7 @@ class TestOutpostExchange(unittest.TestCase):
         feature.wait_pop_up = Mock(return_value=False)
         # 仅优先商品模式会确认选择框已关闭、滚动面板并在无货时关闭面板。
         feature.find_one = Mock(return_value=None)
+        feature.next_frame = Mock()
         feature.scroll_relative = Mock()
         feature.wait_ui_stable = Mock()
         feature.back = Mock()
@@ -370,7 +374,8 @@ class TestOutpostExchange(unittest.TestCase):
         feature.scroll_relative = Mock(side_effect=scroll)
         feature.ocr = Mock(
             side_effect=lambda *args, **kwargs: [
-                SimpleNamespace(name=name, page=position["page"]) for name in pages[position["page"]]
+                SimpleNamespace(name=name, page=position["page"], y=100 + row * 80)
+                for row, name in enumerate(pages[position["page"]])
             ]
         )
         return feature
@@ -406,8 +411,8 @@ class TestOutpostExchange(unittest.TestCase):
         feature = self.make_scrolling_feature([["赤铜零件", "赫铜零件"], ["灼铜零件"]])
         selected = self.run_priority_exchange(feature, ["赤铜零件", "赫铜零件"])
         self.assertEqual(selected.name, "赤铜零件")
-        # 只有回到顶部的一次滚动。
-        self.assertEqual(feature.scroll_relative.call_count, 1)
+        # 当前画面已有最高优先级货品时不滚动。
+        feature.scroll_relative.assert_not_called()
 
     def test_unverified_exchange_stops_without_excluding_good(self):
         """已点击兑换但既无弹窗、券数也未下降时无法确认结果：停止本据点且不排除货品。"""

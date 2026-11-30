@@ -225,24 +225,23 @@ class RegionalBuildTask(RegionScopeMixin, Common, MapMixin, ZipLineMixin):
             )
             return best_match[1] if best_match else None
 
-        # 最近一帧选择面板的原始 OCR 文本，用于判断滚动是否已到底。
-        last_frame_names = []
+        picker_box = self.box_of_screen(0.135, 0.23, 0.86, 0.76) if restrict_goods else None
+        prioritized_goods = {name for name in can_exchange_goods if priority_score(name) < len(priority_list)}
+        visible_rows = {}
 
         def collect_goods():
-            """采集并规范化当前帧货品；仅有界面杂项时返回空列表以继续等待。"""
+            """Read the currently visible cards and normalize their OCR names."""
             normalized_goods = []
-            frame_goods = self.ocr(box=self.box_of_screen(0.135, 0.23, 0.86, 0.76)) if restrict_goods else self.ocr()
-            last_frame_names[:] = sorted(good.name for good in frame_goods)
+            visible_rows.clear()
+            frame_goods = self.ocr(box=picker_box) if restrict_goods else self.ocr()
             for good in frame_goods:
                 standard_name = match_good_name(good.name)
                 if standard_name is None:
                     continue
-                if restrict_goods and (
-                    standard_name in skip_goods
-                    or standard_name in excluded_goods
-                    or priority_score(standard_name) >= len(priority_list)
-                ):
-                    continue
+                if restrict_goods:
+                    visible_rows[standard_name] = good.y
+                    if standard_name not in remaining_priorities:
+                        continue
                 if good.name != standard_name:
                     self.log_info(f"修正 OCR 识别结果: '{good.name}' -> '{standard_name}'")
                     good.name = standard_name
@@ -251,46 +250,55 @@ class RegionalBuildTask(RegionScopeMixin, Common, MapMixin, ZipLineMixin):
 
         def scroll_picker(amount):
             self.scroll_relative(0.75, 0.65, amount)
-            self.wait_ui_stable(refresh_interval=0.3)
+            self.wait_ui_stable(box=picker_box, stable_time=0.2, max_wait=1.2, refresh_interval=0.1)
+
+        def read_picker():
+            self.next_frame()
+            visible = collect_goods()
+            if not visible_rows:
+                visible = self.wait_until(collect_goods, time_out=0.7, settle_time=0) or []
+            return visible
 
         def scan_priority_goods():
-            """浏览整个选择面板，返回停在最高优先级货品处时可点击的候选。
+            """Find the highest-priority card and return fresh OCR boxes for it."""
+            best_possible = min(map(priority_score, remaining_priorities))
+            visible = read_picker()
+            if best_visible := [good for good in visible if priority_score(good.name) == best_possible]:
+                return best_visible
 
-            只看首屏会让排在后面的高优先级货品（如 Cuprium Part）被首屏的低优先级货品抢先。
-            先滚到顶部逐屏向下扫描；遇到当前能达到的最高优先级即提前停止，
-            滚到底仍未遇到时，回到记录的位置再点击最佳候选。
-            """
-            remaining = [name for name in can_exchange_goods if name not in skip_goods and name not in excluded_goods]
-            best_possible = min((priority_score(name) for name in remaining), default=len(priority_list))
-            best = None  # (score, step, name)
-            previous_frame = None
-            step = 0
-            scroll_picker(_PICKER_SCROLL_TO_TOP)  # 面板可能沿用上次的滚动位置
-            while True:
-                visible = self.wait_until(collect_goods, time_out=1) or []
+            # Reopening the picker can preserve its scroll position.
+            scroll_picker(_PICKER_SCROLL_TO_TOP)
+            best = None
+            previous_rows = {}
+            for step in range(_PICKER_MAX_SCROLL_STEPS + 1):
+                visible = read_picker()
                 for good in visible:
                     score = priority_score(good.name)
                     if best is None or score < best[0]:
                         best = (score, step, good.name)
-                if best and best[0] <= best_possible:
+                if best and best[0] == best_possible:
                     break
-                if step and last_frame_names == previous_frame:
-                    break  # 滚动后画面不变，已到列表底部
-                if step >= _PICKER_MAX_SCROLL_STEPS:
+
+                # Compare positions of recognized cards, ignoring noisy text and stock counters.
+                shared_cards = previous_rows.keys() & visible_rows.keys()
+                if shared_cards and all(
+                    abs(visible_rows[name] - previous_rows[name]) <= picker_box.height * 0.015 for name in shared_cards
+                ):
                     break
-                previous_frame = list(last_frame_names)
-                scroll_picker(_PICKER_SCROLL_STEP)
-                step += 1
+                if step < _PICKER_MAX_SCROLL_STEPS:
+                    previous_rows = visible_rows.copy()
+                    scroll_picker(_PICKER_SCROLL_STEP)
 
             if best is None:
                 return []
-            if best[1] != step:
-                self.log_info(f"{outpost_name}: 回到最高优先级货品位置: {best[2]}")
-                scroll_picker(_PICKER_SCROLL_TO_TOP)
-                for _ in range(best[1]):
-                    scroll_picker(_PICKER_SCROLL_STEP)
-                visible = self.wait_until(collect_goods, time_out=1) or []
-            return [good for good in visible if good.name == best[2]]
+            best_step, best_name = best[1:]
+            if matches := [good for good in visible if good.name == best_name]:
+                return matches
+
+            scroll_picker(_PICKER_SCROLL_TO_TOP)
+            for _ in range(best_step):
+                scroll_picker(_PICKER_SCROLL_STEP)
+            return [good for good in read_picker() if good.name == best_name]
 
         max_attempts = 7
         skip_goods = set()
@@ -305,6 +313,9 @@ class RegionalBuildTask(RegionScopeMixin, Common, MapMixin, ZipLineMixin):
             max_attempts = 0
 
         for attempt in range(1, max_attempts + 1):
+            remaining_priorities = prioritized_goods - skip_goods - excluded_goods
+            if restrict_goods and not remaining_priorities:
+                break
             self.log_info(f"尝试第 {attempt}/{max_attempts} 次更换货品")
             if restrict_goods or not change_button:
                 change_button = self.wait_click_ocr(

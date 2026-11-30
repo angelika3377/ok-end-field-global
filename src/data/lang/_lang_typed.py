@@ -371,6 +371,24 @@ class DeliveryTaskModule(_LangModuleBaseT):
 class EnvironmentMonitoringModule(_LangModuleBaseT):
     """environment_monitoring — OCR 语言节点（值取自 zh_CN）"""
 
+    tree_of_the_old_courtyard: str
+    """旧庭树"""
+
+    indoor_crops: str
+    """室内作物"""
+
+    serenity_garden_tianshi_pillar: str
+    """安思园的天师桩"""
+
+    hanging_vines: str
+    """垂藤"""
+
+    water_temperature_controller: str
+    """净水温控装置"""
+
+    autumn_gold: str
+    """金秋时"""
+
     pool_lotus: str
     """小池荷"""
 
@@ -430,6 +448,9 @@ class EnvironmentMonitoringModule(_LangModuleBaseT):
 
     vigorous_cistern_slug: str
     """充满活力的蓄水源石虫"""
+
+    ancient_tree: str
+    """古树"""
 
     cistern_originium_slugs: str
     """蓄水源石虫"""

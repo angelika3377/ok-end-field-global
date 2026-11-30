@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,9 +15,12 @@ from ok.util.color import calculate_color_percentage
 from src.data.FeatureList import FeatureList as fL
 from src.tasks.onetime.EnvironmentMonitoringPhotoTask import EnvironmentMonitoringPhotoTask
 from src.tasks.onetime.EnvironmentMonitoringRoute import (
+    AutumnGoldRoute,
     CisternOriginiumSlugsRoute,
     EnvironmentMonitoringRoute,
     EternalSunsetRoute,
+    HangingVinesRoute,
+    IndoorCropsRoute,
     PoolLotusRoute,
     StationaryObservationRoute,
     TianshiPillarRoute,
@@ -25,6 +29,60 @@ from src.tasks.onetime.EnvironmentMonitoringRoute import (
 
 class TestEnvironmentMonitoringEntry(unittest.TestCase):
     SCREEN_SIZES = ((1280, 720), (1920, 1080), (2560, 1440))
+
+    def test_navigation_uses_route_search_entries_and_exits_on_failure(self):
+        task = self.task()
+        layers = {"map02": ("__main__", "floor_a")}
+        task.navigation = EnvironmentMonitoringRoute(task)
+        task.navigation.search_entries = layers
+        task.navigation.goal = (1.0, 2.0)
+        task.observation_route = Mock(return_value=EnvironmentMonitoringRoute)
+        previous = {"map01": ("__main__",)}
+        locator = SimpleNamespace(search_entries=previous)
+
+        def select(layers):
+            locator.search_entries = layers
+            return True
+
+        locator.set_search_entries = Mock(side_effect=select)
+        source = SimpleNamespace(locator=locator, reset=Mock())
+        service = SimpleNamespace(minimap_fusion=source, _visual_sample_lock=threading.RLock())
+        task.ensure_runtime_position_service = Mock(return_value=service)
+
+        def fail(*args, **kwargs):
+            self.assertEqual(locator.search_entries, layers)
+            raise RuntimeError("route failed")
+
+        task.navigate_grid_to = Mock(side_effect=fail)
+        with self.assertRaisesRegex(RuntimeError, "route failed"):
+            task.navigate_observation({"name": "古树"})
+        self.assertIs(locator.search_entries, previous)
+
+    def test_navigation_without_search_entries_does_not_start_position_service(self):
+        task = self.task()
+        task.navigation = StationaryObservationRoute(task)
+        task.navigation.run_route = Mock()
+        task.observation_route = Mock(return_value=EnvironmentMonitoringRoute)
+        task.ensure_runtime_position_service = Mock()
+        task.navigate_observation({"name": "桃树"})
+        task.navigation.run_route.assert_called_once_with("原地取景", ())
+        task.ensure_runtime_position_service.assert_not_called()
+
+    def test_grid_route_without_visual_source_still_delegates_to_navigation(self):
+        for service in (None, SimpleNamespace(minimap_fusion=None)):
+            for success in (True, False):
+                with self.subTest(service=service, success=success):
+                    task = self.task()
+                    task.ensure_runtime_position_service.return_value = service
+                    task.navigate_grid_to = Mock(return_value=success)
+                    route = EnvironmentMonitoringRoute(task)
+                    route.goal = (1.0, 2.0)
+                    if success:
+                        route.run()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "环境监测导航失败"):
+                            route.run()
+                    task.navigate_grid_to.assert_called_once_with((1.0, 2.0), map_id="map02")
 
     @staticmethod
     def card_area():
@@ -85,6 +143,10 @@ class TestEnvironmentMonitoringEntry(unittest.TestCase):
         task.to_near_transfer_point = Mock(return_value=True)
         task._wait_for_transfer_arrival = Mock(return_value=True)
         task.log_info = Mock()
+        locator = SimpleNamespace(search_entries=None, set_search_entries=Mock(return_value=False))
+        source = SimpleNamespace(locator=locator, reset=Mock())
+        service = SimpleNamespace(minimap_fusion=source, _visual_sample_lock=threading.RLock())
+        task.ensure_runtime_position_service = Mock(return_value=service)
         task.selected_observation = {"name": "previous run"}
         task.completed_observations = set()
         return task
@@ -706,6 +768,67 @@ class TestEnvironmentMonitoringEntry(unittest.TestCase):
         self.assertIs(task.observation_route("小池何"), PoolLotusRoute)
         self.assertIsNone(task.observation_route("小池荷其他"))
 
+    def test_indoor_crops_localized_route_and_navigation(self):
+        self.assert_localized_routes(
+            "indoor_crops",
+            {
+                "zh_CN": "室内作物",
+                "zh_TW": "室內作物",
+                "en_US": "Indoor Crops",
+                "ja_JP": "室内の作物",
+                "ko_KR": "실내 작물",
+                "es_ES": "Cultivos de interior",
+            },
+            IndoorCropsRoute,
+        )
+        task = self.task()
+        task.navigate_grid_to = Mock(return_value=True)
+        route = IndoorCropsRoute(task)
+        self.assertEqual(route.photo_direction, "right")
+        route.run()
+        task.navigate_grid_to.assert_called_once_with((-1405.78, -571.45), map_id="map02")
+        task.navigate_grid_to.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "室内作物导航失败"):
+            route.run()
+
+    def test_hanging_vines_transfer_uses_lower_right_map_region(self):
+        task = Mock()
+        task._wait_for_transfer_arrival.return_value = True
+        route = HangingVinesRoute(task)
+        route.transfer()
+        task.box_of_screen.assert_called_once_with(0.5, 0.5, 1.0, 1.0)
+        task.open_observation_map.assert_called_once()
+        task.clear_icon_in_map.assert_called_once()
+        task.zoom_map_out.assert_called_once()
+        task.to_near_transfer_point.assert_not_called()
+        task._wait_click_transfer_go.assert_called_once()
+
+    def test_autumn_gold_localized_titles_and_navigation(self):
+        self.assert_localized_routes(
+            "autumn_gold",
+            {
+                "zh_CN": "金秋时",
+                "zh_TW": "金秋時",
+                "en_US": "Autumn Gold",
+                "ja_JP": "錦秋時",
+                "ko_KR": "황금빛 가을이 찾아올 때",
+                "es_ES": "Oro otoñal",
+            },
+            AutumnGoldRoute,
+        )
+        for success in (True, False):
+            with self.subTest(success=success):
+                task = self.task()
+                task.navigate_grid_to = Mock(return_value=success)
+                route = AutumnGoldRoute(task)
+                self.assertEqual(route.photo_direction, "right")
+                if success:
+                    route.run()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "金秋时导航失败"):
+                        route.run()
+                task.navigate_grid_to.assert_called_once_with((-1628.62, -1267.79), map_id="map02")
+
     def test_tianshi_pillar_matches_title_with_missing_character(self):
         self.assert_localized_routes(
             "collapsed_tianshi_pillar",
@@ -815,6 +938,52 @@ class TestEnvironmentMonitoringEntry(unittest.TestCase):
         task.to_near_transfer_point.assert_called_once_with(need_track=False)
         self.assertEqual(task.selected_observation["name"], "小池荷")
         self.assertFalse(any("arrived:" in str(c) for c in task.log_info.call_args_list))
+
+    def test_old_courtyard_tree_localized_titles(self):
+        from src.tasks.onetime.EnvironmentMonitoringRoute import TreeOfTheOldCourtyardRoute
+
+        self.assert_localized_routes(
+            "tree_of_the_old_courtyard",
+            {
+                "zh_CN": "“旧庭树”",
+                "zh_TW": "「舊庭樹」",
+                "en_US": "Tree of the Old Courtyard",
+                "ja_JP": "「旧庭の木」",
+                "ko_KR": "옛 정원의 나무",
+            },
+            TreeOfTheOldCourtyardRoute,
+        )
+
+    def test_old_courtyard_tree_moves_before_layered_navigation(self):
+        from src.tasks.onetime.EnvironmentMonitoringRoute import TreeOfTheOldCourtyardRoute
+
+        for success in (True, False):
+            with self.subTest(success=success):
+                task = self.task()
+                route = TreeOfTheOldCourtyardRoute(task)
+                route.run_route = Mock()
+
+                def navigate(*args, **kwargs):
+                    route.run_route.assert_called_once_with("旧庭树", (("w", 1), ("a", 3)), sprint=True)
+                    return success
+
+                task.navigate_grid_to = Mock(side_effect=navigate)
+                if success:
+                    route.run()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "旧庭树导航失败"):
+                        route.run()
+                task.navigate_grid_to.assert_called_once_with(
+                    (-1322.59, -1001.68),
+                    map_id="map02",
+                    goal_tier="scene_map02_lv004_layer_tips_2",
+                )
+                locator = task.ensure_runtime_position_service.return_value.minimap_fusion.locator
+                self.assertEqual(
+                    locator.set_search_entries.call_args_list,
+                    [call({"map02": ("__main__", "scene_map02_lv004_layer_tips_2")}), call(None)],
+                )
+                self.assertEqual(route.photo_direction, "right")
 
 
 if __name__ == "__main__":

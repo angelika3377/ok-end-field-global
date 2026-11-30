@@ -1,16 +1,65 @@
+from typing import ClassVar
+
 from src.data.FeatureList import FeatureList as fL  # 复用地图传送点模板
 
 
 class EnvironmentMonitoringRoute:  # 共用传送后移动与状态检查
     photo_direction = "right"  # 默认向右取景
+    search_entries: ClassVar[dict[str, tuple[str, ...]] | None] = None
+    map_id = "map02"
+    name = "环境监测"
+    goal_tier = None
 
     def __init__(self, task):  # 复用所属任务的输入与生命周期
         self.task = task  # 不创建独立执行器
+
+    def run(self):
+        service = self.task.ensure_runtime_position_service(force_start=True)
+        source = service.minimap_fusion if service is not None else None
+        locator = source.locator if source is not None else None
+        previous = locator.search_entries if locator is not None else None
+
+        def select_candidates(candidates):
+            if locator is None:
+                return
+            with service._visual_sample_lock:
+                if locator.set_search_entries(candidates):
+                    source.reset()
+                    service._sampled_visual_state = None
+
+        try:
+            select_candidates(self.search_entries)
+            if locator is not None:
+                self.task.log_info(f"环境监测候选分层：{self.search_entries}")
+            options = {"goal_tier": self.goal_tier} if self.goal_tier is not None else {}
+            if not self.task.navigate_grid_to(self.goal, map_id=self.map_id, **options):
+                raise RuntimeError(f"{self.name}导航失败")
+        finally:
+            select_candidates(previous)
 
     def transfer(self):  # 默认使用委托的快捷传送
         self.task.open_observation_map()  # 共用任务追踪与地图检查
         if not self.task.to_near_transfer_point(need_track=False):  # 使用快捷传送
             raise RuntimeError("环境监测快捷传送失败")  # 不在传送失败后继续
+        self.confirm_arrival()  # 验证传送完成
+
+    def transfer_from_map_region(self, region, region_name):  # 按指定地图区域选择传送点
+        task = self.task  # 复用所属任务的地图操作
+        task.open_observation_map()  # 共用任务追踪与地图检查
+        if not task.clear_icon_in_map():  # 清空地图标记筛选
+            raise RuntimeError("清空地图标记失败")  # 避免标记遮挡传送点
+        if not task.zoom_map_out():  # 缩小地图并等待稳定
+            raise RuntimeError("地图缩放后未稳定")  # 不在过渡画面识别
+        if not task.wait_click_feature(
+            fL.transfer_point,
+            box=task.box_of_screen(*region),
+            threshold=0.7,
+            time_out=5,
+            raise_if_not_found=False,
+        ):  # 在指定区域查找传送点
+            raise RuntimeError(f"未找到{region_name}传送点")  # 不盲目传送
+        if not task._wait_click_transfer_go():  # 点击所选传送点的传送按钮
+            raise RuntimeError("未找到传送按钮")  # 不把选中当成传送
         self.confirm_arrival()  # 验证传送完成
 
     def confirm_arrival(self):  # 共用传送到达检查
@@ -64,11 +113,17 @@ class CisternOriginiumSlugsRoute(EnvironmentMonitoringRoute):  # 普通蓄水源
 
 
 class VigorousCisternSlugRoute(EnvironmentMonitoringRoute):  # 活力蓄水源石虫路线
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
     photo_direction = "left"  # 向左取景
+    goal = (-1068.79, -559.33)
+    name = "充满活力的蓄水源石虫"
 
-    def run(self):  # 导航到记录的拍摄位置
-        if not self.task.navigate_grid_to((-1068.79, -559.33), map_id="map02"):  # 使用武陵网格
-            raise RuntimeError("充满活力的蓄水源石虫导航失败")  # 导航失败时停止拍照
+
+class AncientTreeRoute(EnvironmentMonitoringRoute):  # 古树世界坐标路线
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "up"  # 向上取景
+    goal = (-957.16, -1636.97)
+    name = "古树"
 
 
 class AnnularWaterfallRoute(EnvironmentMonitoringRoute):  # 环形瀑布传送后路线
@@ -80,54 +135,87 @@ class AnnularWaterfallRoute(EnvironmentMonitoringRoute):  # 环形瀑布传送�
 
 
 class XiraniteNexusRoute(EnvironmentMonitoringRoute):  # 枢壤仪世界坐标路线
-    def run(self):  # 导航至记录的拍摄位置
-        if not self.task.navigate_grid_to((-1433.03, -503.42), map_id="map02"):  # 使用武陵导航网格
-            raise RuntimeError("枢壤仪导航失败")  # 不在错误位置打开相机
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    goal = (-1433.03, -503.42)
+    name = "枢壤仪"
 
 
 class MiniShellbeastRoute(EnvironmentMonitoringRoute):  # 小壳兽世界坐标路线
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
     photo_direction = "left"  # 向左取景
-
-    def run(self):  # 导航至记录的拍摄位置
-        if not self.task.navigate_grid_to((-1454.48, -545.85), map_id="map02"):  # 使用武陵导航网格
-            raise RuntimeError("小壳兽导航失败")  # 不在错误位置打开相机
+    goal = (-1454.48, -545.85)
+    name = "小壳兽"
 
 
 class TianshiPillarRoute(EnvironmentMonitoringRoute):  # 天师桩世界坐标路线
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
     photo_direction = "right"  # 向右取景
-
-    def run(self):  # 导航至记录的拍摄位置
-        if not self.task.navigate_grid_to((-1166.03, -1711.93), map_id="map02"):  # 使用武陵导航网格
-            raise RuntimeError("天师桩导航失败")  # 不在错误位置打开相机
+    goal = (-1166.03, -1711.93)
+    name = "天师桩"
 
 
 class EternalSunsetRoute(EnvironmentMonitoringRoute):  # 栖霞驻影世界坐标路线
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
     photo_direction = "up"  # 向上取景
+    goal = (-908.95, -1179.31)
+    name = "栖霞驻影"
 
-    def transfer(self):  # 该点位选择地图左上角传送点
-        task = self.task  # 复用所属任务的地图操作
-        task.open_observation_map()  # 共用任务追踪与地图检查
-        if not task.clear_icon_in_map():  # 清空地图标记筛选
-            raise RuntimeError("清空地图标记失败")  # 避免标记遮挡传送点
-        if not task.zoom_map_out():  # 缩小地图并等待稳定
-            raise RuntimeError("地图缩放后未稳定")  # 不在过渡画面识别
-        if not task.wait_click_feature(
-            fL.transfer_point,
-            box=task.box_of_screen(0.05, 0.02, 0.5, 0.5),
-            threshold=0.7,
-            time_out=5,
-            raise_if_not_found=False,
-        ):  # 在地图左上方查找传送点
-            raise RuntimeError("未找到左上方传送点")  # 不盲目传送
-        if not task._wait_click_transfer_go():  # 点击所选传送点的传送按钮
-            raise RuntimeError("未找到传送按钮")  # 不把选中当成传送
-        self.confirm_arrival()  # 验证传送完成
-
-    def run(self):  # 导航至已实测的取景位置
-        if not self.task.navigate_grid_to((-908.95, -1179.31), map_id="map02"):  # 使用武陵导航网格
-            raise RuntimeError("栖霞驻影导航失败")  # 不在错误位置打开相机
+    def transfer(self):  # 栖霞驻影使用左上方传送点
+        self.transfer_from_map_region((0.05, 0.02, 0.5, 0.5), "左上方")  # 复用地图传送流程
 
 
 class StationaryObservationRoute(EnvironmentMonitoringRoute):  # 传送落点即可取景
     def run(self):  # 原地等待传送后大世界稳定
         self.run_route("原地取景", ())  # 原地等待大世界稳定
+
+
+class AutumnGoldRoute(EnvironmentMonitoringRoute):
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "right"
+    goal = (-1628.62, -1267.79)
+    name = "金秋时"
+
+
+class WaterTemperatureControllerRoute(EnvironmentMonitoringRoute):
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "left"
+    goal = (-1595.8, -1081.94)
+    name = "净水温控装置"
+
+
+class HangingVinesRoute(EnvironmentMonitoringRoute):  # 垂藤的地图传送入口
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "right"  # 向右搜索垂藤
+    goal = (-1359.5, -1127.5)
+    name = "垂藤"
+
+    def transfer(self):  # 垂藤从地图右下半区寻找传送点
+        self.transfer_from_map_region((0.5, 0.5, 1.0, 1.0), "右下方")  # 复用清标记、缩图和传送确认
+
+
+class SerenityGardenTianshiPillarRoute(EnvironmentMonitoringRoute):
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "up"
+    goal = (-1670.55, -1299.16)
+    name = "安思园的天师桩"
+
+
+class IndoorCropsRoute(EnvironmentMonitoringRoute):
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {"map02": ("__main__",)}
+    photo_direction = "right"
+    goal = (-1405.78, -571.45)
+    name = "室内作物"
+
+
+class TreeOfTheOldCourtyardRoute(EnvironmentMonitoringRoute):
+    search_entries: ClassVar[dict[str, tuple[str, ...]]] = {
+        "map02": ("__main__", "scene_map02_lv004_layer_tips_2"),
+    }
+    photo_direction = "right"
+    goal = (-1322.59, -1001.68)
+    goal_tier = "scene_map02_lv004_layer_tips_2"
+    name = "旧庭树"
+
+    def run(self):
+        self.run_route(self.name, (("w", 1), ("a", 3)), sprint=True)
+        super().run()

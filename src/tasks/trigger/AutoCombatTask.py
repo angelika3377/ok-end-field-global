@@ -1,4 +1,8 @@
-from ok import Logger, TriggerTask
+import sys
+from contextlib import contextmanager
+from threading import Lock
+
+from ok import BaseTask, Logger, TaskDisabledException, TriggerTask
 
 from src.icons import Icons
 from src.image.enemy_health_probe import KEY_SAVE_ENEMY_PRESENCE_FRAMES
@@ -38,6 +42,88 @@ class AutoCombatTask(BattleMixin, TriggerTask):
         self._combat_logic = AutoCombatLogic(self)
         self._awaiting_clear_combat_hud = False
         self._combat_hud_clear_since = None
+
+        self._hotkey_listener = None
+        self._hotkey_lock = Lock()
+        self._combat_owner = None
+        self._combat_aborted = False
+        self._resume_after_stop = False
+
+    def on_create(self):
+        super().on_create()
+        if sys.platform != "win32" or self._hotkey_listener is not None:
+            return
+
+        try:
+            from pynput.keyboard import GlobalHotKeys
+
+            self._hotkey_listener = GlobalHotKeys(
+                {"<alt>+a": self._toggle_from_hotkey},
+                win32_event_filter=self._physical_key_only,
+            )
+            self._hotkey_listener.start()
+        except (ImportError, OSError):
+            self._hotkey_listener = None
+            logger.exception("Could not start the Alt+A combat shortcut")
+
+    def on_destroy(self):
+        listener, self._hotkey_listener = self._hotkey_listener, None
+        if listener is not None:
+            listener.stop()
+        super().on_destroy()
+
+    @staticmethod
+    def _physical_key_only(_message, data):
+        return not data.flags & 0x10  # LLKHF_INJECTED
+
+    @contextmanager
+    def combat_hotkey_scope(self, owner):
+        with self._hotkey_lock:
+            self._combat_owner = owner
+        try:
+            yield
+        finally:
+            with self._hotkey_lock:
+                aborted = self._combat_aborted
+                self._combat_owner = None
+                self._combat_aborted = False
+                resume, self._resume_after_stop = self._resume_after_stop, False
+                if resume and not self.exit_is_set():
+                    self._resume_from_hotkey()
+        if aborted:
+            raise TaskDisabledException()
+
+    def _toggle_from_hotkey(self):
+        if self.exit_is_set():
+            return
+        with self._hotkey_lock:
+            if self._combat_aborted:
+                # Let the active combat loop unwind before enabling it again.
+                self._resume_after_stop = not self._resume_after_stop
+                return
+
+            owner = self._combat_owner
+            if owner is not None and self.executor.current_task is owner:
+                self._combat_aborted = True
+                BaseTask.disable(self)
+                if owner is not self:
+                    owner.disable()
+                    owner.unpause()
+                self.log_info("Alt+A pressed. Automated combat stopped for manual control.")
+                return
+
+            window = self.executor.device_manager.hwnd_window
+            if window is None or not window.is_foreground():
+                return
+            if self.enabled:
+                BaseTask.disable(self)
+                self.log_info("Alt+A pressed. AutoCombat stopped for this session.")
+            else:
+                self._resume_from_hotkey()
+
+    def _resume_from_hotkey(self):
+        BaseTask.enable(self)
+        self.log_info("Alt+A pressed. AutoCombat enabled for this session.")
 
     def run(self):
         self.check_resolution()
