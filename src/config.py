@@ -8,6 +8,8 @@ from src.interaction.EfInteraction import EfInteraction
 from src.tasks.daily.finally_file import decode
 
 version = "dev"
+# Version shown in the window title; the launcher still reports its own installed version.
+display_version = "v2.0.32"
 
 
 def blur_area(width, height):
@@ -134,6 +136,7 @@ config = {
         "vcenter_features": ["default_link_skill", "skip_dialog_confirm"],
     },
     "version": version,  # 版本
+    "display_version": display_version,
     "my_app": ["src.globals", "Globals"],  # 可选. 全局单例对象, 可以存放加载的模型, 使用og.my_app调用
     "onetime_tasks": [  # 执行一轮后结束的任务（日常子任务在前，调试/测试任务在后）
         ["src.tasks.onetime.DailyTask", "DailyTask"],
