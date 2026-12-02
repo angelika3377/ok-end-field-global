@@ -238,11 +238,23 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
             return f"{stage_name}{reward_tier}"
         return stage_name
 
+    OPEN_INDEX_ATTEMPTS = 3
+
     def _open_index(self):
-        """F8 打开索引页面。"""
-        self.ensure_main()
-        self.press_key("f8")
-        self.wait_click_ocr(match=self.lang.daily_battle_mixin.k_79f91106, time_out=7, box=self.box.top, log=True)
+        """F8 打开索引页面；按键可能因游戏窗口失焦而丢失，故最多重试几次。
+
+        Returns:
+            bool: 确认点击到索引页签时为 True。
+        """
+        for attempt in range(1, self.OPEN_INDEX_ATTEMPTS + 1):
+            self.ensure_main()
+            self.press_key("f8")
+            if self.wait_click_ocr(
+                match=self.lang.daily_battle_mixin.k_79f91106, time_out=7, box=self.box.top, log=True
+            ):
+                return True
+            self.log_info(f"F8 索引未打开，重试 ({attempt}/{self.OPEN_INDEX_ATTEMPTS})")
+        return False
 
     def _transfer_to_gather_stage(self):
         """Perform the same physical transfer for challenge and reward recovery."""
@@ -478,8 +490,10 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
                 f"(奖励档位={self.battle_ctx.today_reward_tier})"
             )
 
-            # F8 索引
-            self._open_index()
+            # F8 索引；打不开时无法读取体力，不能把读数失败当成体力为 0
+            if not self._open_index():
+                self.mark_task_failure("F8 索引未打开，无法读取体力")
+                return False
 
             # 体力相关
             if not self._consume_stamina_potions():

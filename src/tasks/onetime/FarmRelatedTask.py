@@ -25,6 +25,12 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
     # 地点页签选中时是近白底、未选中近黑，按浅色像素占比判断，不依赖 OCR
     WULING_TAB_BOX = (0.765, 0.896, 0.856, 0.939)
     TAB_SELECTED_COLOR: ClassVar[dict] = {"r": (180, 255), "g": (180, 255), "b": (180, 255)}
+    # 游戏会记住地图缩放；缩到最小时农牧图标会聚合成一个分组图标，模板认不出。
+    # 找不到图标时依次点击缩放条上的这些位置（由小到大放大）后重试。
+    MAP_ZOOM_SLIDER_X = 0.966
+    MAP_ZOOM_RETRY_Y: ClassVar[tuple[float, ...]] = (0.53, 0.49, 0.45)
+    MAP_ICON_BOX: ClassVar[tuple[float, ...]] = (0.30, 0.20, 0.65, 0.65)
+    MAP_ICON_WIDE_BOX: ClassVar[tuple[float, ...]] = (0.15, 0.10, 0.85, 0.85)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -38,11 +44,12 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
         self.default_config_group.update({"收取地区": ["祀的画", "武陵城"]})
 
     def run(self):  # 按地区配置收取
+        ok = True
         if self.config.get("祀的画", True) and not self._collect_painting():  # 保留原有收取顺序
-            return False  # 收取失败时停止
-        if self.config.get("武陵城", True):  # 可独立开启武陵城
-            return self._collect_wuling_farmer()  # 收取武陵城农植机
-        return True  # 未启用其他地区时结束
+            ok = False  # 祀的画失败不影响武陵城收取
+        if self.config.get("武陵城", True) and not self._collect_wuling_farmer():  # 可独立开启武陵城
+            ok = False
+        return ok
 
     def _collect_painting(self):  # 执行祀的画农牧收取
         if not self.transfer_to_home_point():  # 进入帝江号
@@ -92,12 +99,7 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
 
         self.log_info("农牧相关标记筛选完成，点击牧场图标")
         # 地图中间等待并点击牧场地图模板
-        if not self.wait_click_feature(
-            feature=fL.ranch,
-            box=self.box_of_screen(0.30, 0.20, 0.65, 0.65),
-            time_out=5,
-            raise_if_not_found=False,
-        ):
+        if not self._click_map_icon(fL.ranch, "牧场"):
             self.mark_task_failure("未找到牧场地图图标")
             return False
         self.wait_ui_stable()
@@ -105,13 +107,7 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
         if not self._collect_to_wuling_warehouse("牧场", max_batches=1):
             return False
         # 地图中间等待并点击自动农植机地图图标
-        if not self.wait_click_feature(
-            feature=fL.auto_farmer_on_map,
-            box=self.box_of_screen(0.30, 0.20, 0.65, 0.65),
-            time_out=5,
-            raise_if_not_found=False,
-            after_sleep=1,
-        ):
+        if not self._click_map_icon(fL.auto_farmer_on_map, "自动农植机", after_sleep=1):
             self.mark_task_failure("未找到自动农植机地图图标")
             return False
         self.log_info("点击自动农植机地图图标")
@@ -132,6 +128,30 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
             return False
         return True
 
+    def _click_map_icon(self, feature, label, after_sleep=0):
+        """在祀的画地图上点击农牧图标；地图缩得太小导致图标聚合时放大后重试。"""
+        if self.wait_click_feature(
+            feature=feature,
+            box=self.box_of_screen(*self.MAP_ICON_BOX),
+            time_out=5,
+            raise_if_not_found=False,
+            after_sleep=after_sleep,
+        ):
+            return True
+        for zoom_y in self.MAP_ZOOM_RETRY_Y:
+            self.log_info(f"地图上未找到{label}图标，放大地图后重试")
+            self.click_relative(self.MAP_ZOOM_SLIDER_X, zoom_y)
+            self.wait_ui_stable()
+            if self.wait_click_feature(
+                feature=feature,
+                box=self.box_of_screen(*self.MAP_ICON_WIDE_BOX),
+                time_out=3,
+                raise_if_not_found=False,
+                after_sleep=after_sleep,
+            ):
+                return True
+        return False
+
     def _collect_wuling_farmer(self):  # 复用能量淤积点流程定位武陵城地图
         battle = self.get_task_by_class(BattleTask)  # 使用已注册的刷体力任务方法
         if battle is None:  # 没有注册任务时不尝试盲目定位
@@ -141,7 +161,9 @@ class FarmRelatedTask(Common, LiaisonMixin, MapMixin):
         battle.battle_ctx = BattleContext(stage_name="武陵城", category_name=STAGE_CATEGORY_ENERGY_POOLING)  # 定位目标
         try:  # 不论成功或失败均恢复上下文
             with DailyFeature(self, BattleTask, "")._account_context(battle):  # 复用账号上下文注入和恢复
-                battle._open_index()  # 复用 F8 打开索引
+                if not battle._open_index():  # 复用 F8 打开索引
+                    self.mark_task_failure("F8 索引未打开，无法定位武陵城")
+                    return False
                 if not battle.to_stage():  # 复用淤积点分类和武陵城查看按钮
                     self.mark_task_failure("未找到武陵城能量淤积点")  # 避免进入错误地图
                     return False  # 不执行后续收取

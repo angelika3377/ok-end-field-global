@@ -69,6 +69,47 @@ class TestFarmRelatedTask(unittest.TestCase):
         task._collect_painting.assert_called_once()
         task._collect_wuling_farmer.assert_called_once()
 
+    def test_painting_failure_still_collects_wuling(self):
+        task = Mock()
+        task.config = {"祀的画": True, "武陵城": True}
+        task._collect_painting.return_value = False
+        task._collect_wuling_farmer.return_value = True
+        self.assertFalse(FarmRelatedTask.run.__wrapped__(task))
+        task._collect_wuling_farmer.assert_called_once()
+
+    def test_map_icon_found_without_zoom(self):
+        task = Mock()
+        task.MAP_ICON_BOX = FarmRelatedTask.MAP_ICON_BOX
+        task.wait_click_feature.return_value = object()
+        self.assertTrue(FarmRelatedTask._click_map_icon(task, "ranch", "牧场"))
+        task.click_relative.assert_not_called()
+
+    def test_map_icon_zooms_in_when_icons_are_grouped(self):
+        task = Mock()
+        for name in ("MAP_ICON_BOX", "MAP_ICON_WIDE_BOX", "MAP_ZOOM_SLIDER_X", "MAP_ZOOM_RETRY_Y"):
+            setattr(task, name, getattr(FarmRelatedTask, name))
+        task.wait_click_feature.side_effect = [None, None, object()]
+        self.assertTrue(FarmRelatedTask._click_map_icon(task, "ranch", "牧场"))
+        self.assertEqual(
+            [c.args for c in task.click_relative.call_args_list],
+            [(0.966, 0.53), (0.966, 0.49)],
+        )
+
+    def test_map_icon_gives_up_after_all_zoom_levels(self):
+        task = Mock()
+        for name in ("MAP_ICON_BOX", "MAP_ICON_WIDE_BOX", "MAP_ZOOM_SLIDER_X", "MAP_ZOOM_RETRY_Y"):
+            setattr(task, name, getattr(FarmRelatedTask, name))
+        task.wait_click_feature.return_value = None
+        self.assertFalse(FarmRelatedTask._click_map_icon(task, "ranch", "牧场"))
+        self.assertEqual(task.click_relative.call_count, len(FarmRelatedTask.MAP_ZOOM_RETRY_Y))
+
+    def test_wuling_stops_when_index_does_not_open(self):
+        task, battle, old_context = self.make_task()
+        battle._open_index.return_value = False
+        self.assertFalse(FarmRelatedTask._collect_wuling_farmer(task))
+        battle.to_stage.assert_not_called()
+        self.assertIs(battle.battle_ctx, old_context)
+
     def test_region_switches(self):
         for painting, wuling in ((True, False), (False, True), (False, False)):
             with self.subTest(painting=painting, wuling=wuling):
@@ -77,13 +118,6 @@ class TestFarmRelatedTask(unittest.TestCase):
                 self.assertTrue(FarmRelatedTask.run.__wrapped__(task))
                 self.assertEqual(task._collect_painting.call_count, int(painting))
                 self.assertEqual(task._collect_wuling_farmer.call_count, int(wuling))
-
-    def test_painting_failure_stops_wuling(self):
-        task = Mock()
-        task.config = {"祀的画": True, "武陵城": True}
-        task._collect_painting.return_value = False
-        self.assertFalse(FarmRelatedTask.run.__wrapped__(task))
-        task._collect_wuling_farmer.assert_not_called()
 
     def test_stage_failure_restores_context_and_never_collects(self):
         task, battle, old_context = self.make_task()
