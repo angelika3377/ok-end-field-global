@@ -9,7 +9,7 @@ from src.tasks.daily.finally_file import decode
 
 version = "dev"
 # Version shown in the window title; the launcher still reports its own installed version.
-display_version = "v2.0.32"
+display_version = "v2.0.37"
 
 
 def blur_area(width, height):
