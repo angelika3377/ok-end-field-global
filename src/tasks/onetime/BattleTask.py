@@ -894,6 +894,7 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
             self.log_info("未找到能量淤积点分类，停止进入关卡")
             return False
 
+        self._gather_list_reopen_count = 0
         to_text = fL.go_gather_view if is_gather else fL.go_space
         # 判断是否是高阶关卡
         is_higher_order = is_world_map_text(self.lang, self.battle_ctx.category_name, STAGE_CATEGORY_DANGER_REHEARSAL)
@@ -930,7 +931,31 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
                     return self._switch_stage_reward_tier()
             self.scroll_relative(650 / 1920, 0.5, count=-2)
             self.wait_ui_stable(refresh_interval=0.5)
+            if is_gather and not self._gather_list_still_open(category_match, category_box):
+                return False
         return False
+
+    GATHER_LIST_REOPEN_ATTEMPTS = 2
+
+    def _gather_list_still_open(self, category_match, category_box):
+        """滚动后确认仍停留在能量淤积点列表；若页面被切走则重新打开索引与分类。
+
+        滚轮事件偶尔会落到索引的其他页面（例如窗口失焦或鼠标被移动时），
+        此时继续滚动只会越翻越远，最终在错误页面上找不到关卡。
+        """
+        if self.wait_ocr(match=category_match, box=category_box, time_out=1):
+            return True
+        reopen_count = getattr(self, "_gather_list_reopen_count", 0)
+        if reopen_count >= self.GATHER_LIST_REOPEN_ATTEMPTS:
+            self.log_info("能量淤积点列表多次被切走，停止进入关卡")
+            return False
+        self._gather_list_reopen_count = reopen_count + 1
+        self.log_info(
+            f"滚动后已离开能量淤积点列表，重新打开索引 ({self._gather_list_reopen_count}/{self.GATHER_LIST_REOPEN_ATTEMPTS})"
+        )
+        if not self._open_index():
+            return False
+        return bool(self.wait_click_ocr(match=category_match, box=category_box, log=True, time_out=6))
 
     def _get_current_stage_reward_tier(self):
         if self.wait_ocr(match=self.lang.daily_battle_mixin.k_25e74dce, box=self.box.top, time_out=1, log=True):
