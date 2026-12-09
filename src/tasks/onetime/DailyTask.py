@@ -27,6 +27,7 @@ from src.tasks.onetime.CreditShopTask import CreditShopTask
 from src.tasks.onetime.DailyBattleTask import DailyBattleTask
 from src.tasks.onetime.DailyDeliveryTask import DailyDeliveryTask
 from src.tasks.onetime.DailyRewardTask import DailyRewardTask
+from src.tasks.onetime.DailyWarEchoTask import DailyWarEchoTask
 from src.tasks.onetime.DeliverySendTask import DeliverySendTask
 from src.tasks.onetime.DemoBattleTask import DemoBattleTask
 from src.tasks.onetime.EnvironmentMonitoringPhotoTask import EnvironmentMonitoringPhotoTask
@@ -78,7 +79,7 @@ class DailyTask(Common, EndCommandMixin, AccountMixin):
         "收信用",
         "买信用商店",
     ]
-    BATTLE_TASKS: ClassVar[list[str]] = ["刷体力", "演算"]
+    BATTLE_TASKS: ClassVar[list[str]] = ["刷体力", "演算", "战争回响"]
     REWARD_TASKS: ClassVar[list[str]] = ["活动奖励", "日常奖励"]
     FARM_TASKS: ClassVar[list[str]] = ["农牧相关"]
     DELIVERY_TASKS: ClassVar[list[str]] = ["自动送货"]
@@ -322,6 +323,12 @@ class DailyTask(Common, EndCommandMixin, AccountMixin):
             run_method="battle_demo",
             predicate=lambda: self._task_selected(self.CFG_BATTLE_TASKS, "演算"),
         )
+        self.war_echo_feature = DailyFeature(
+            self,
+            DailyWarEchoTask,
+            switch_key="⭐战争回响",
+            predicate=lambda: self._task_selected(self.CFG_BATTLE_TASKS, "战争回响"),
+        )
         self.home_point_feature = DailyFeature(
             self,
             HomePointTask,
@@ -334,6 +341,7 @@ class DailyTask(Common, EndCommandMixin, AccountMixin):
             {
                 self.CFG_BOAT_TASKS: "选择参加一键日常的帝江号任务；执行顺序固定为送礼、帝江号整理、帝江号收菜。",
                 self.CFG_OTHER_TASKS: "选择参加一键日常的其他任务；顺序由程序固定，避免打散可复用的场景状态。",
+                self.CFG_BATTLE_TASKS: "选择一键日常执行的战斗任务。",
                 KEY_DAILY_BURST_DELAY: (
                     "Seconds after combat is detected before the skill rotation can start. "
                     "Basic attacks and target search begin immediately. Set to 0 for no delay."
@@ -466,6 +474,7 @@ class DailyTask(Common, EndCommandMixin, AccountMixin):
             self.shop_feature.plan_item(),
             self.battle_feature.plan_item(),
             self.demo_feature.plan_item(),
+            self.war_echo_feature.plan_item(),
             self.activity_feature.plan_item(),
             self.daily_reward_feature.plan_item(),
             self.farm_feature.plan_item(),

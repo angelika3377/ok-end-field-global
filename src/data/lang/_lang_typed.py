@@ -374,11 +374,17 @@ class EnvironmentMonitoringModule(_LangModuleBaseT):
     tree_of_the_old_courtyard: str
     """旧庭树"""
 
+    plant_observation: str
+    """植物观察点"""
+
     indoor_crops: str
     """室内作物"""
 
     serenity_garden_tianshi_pillar: str
     """安思园的天师桩"""
+
+    seven_color_scale: str
+    """七彩鳞"""
 
     hanging_vines: str
     """垂藤"""
@@ -494,6 +500,13 @@ class TakeDeliveryTaskModule(_LangModuleBaseT):
 
     k_ae8fb114: str
     """运送委托列表"""
+
+
+class WarEchoModule(_LangModuleBaseT):
+    """war_echo — OCR 语言节点（值取自 zh_CN）"""
+
+    activity_name: re.Pattern[str]
+    """战争回响"""
 
 
 class WarehouseTransferTaskModule(_LangModuleBaseT):
@@ -853,6 +866,7 @@ class _LangAccessorTyped:
     liaison_mixin: LiaisonMixinModule
     login_mixin: LoginMixinModule
     TakeDeliveryTask: TakeDeliveryTaskModule
+    war_echo: WarEchoModule
     WarehouseTransferTask: WarehouseTransferTaskModule
     world_map: WorldMapModule
     zip_line_mixin: ZipLineMixinModule
