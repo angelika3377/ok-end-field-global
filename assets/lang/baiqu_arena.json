@@ -2,9 +2,9 @@
   "title": {
     "zh_CN": {"pattern": "演武"},
     "zh_TW": {"pattern": "演武"},
-    "en_US": {"pattern": "(?i)arena"},
+    "en_US": {"pattern": "(?i)games of wonder|lucky carrot"},
     "ja_JP": {"pattern": "演武"},
     "ko_KR": {"pattern": "연무"},
-    "es_ES": {"pattern": "(?i)arena"}
+    "es_ES": {"pattern": "Arena"}
   }
 }
