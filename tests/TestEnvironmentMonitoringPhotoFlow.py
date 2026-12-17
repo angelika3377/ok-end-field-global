@@ -272,6 +272,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
 
     def task(self):
         task = Mock()
+        task.navigation.photo_step_scale = 1.0
         service = SimpleNamespace(visual_cold_start_preselection=nullcontext)
         task.ensure_runtime_position_service.return_value = service
         task.OBSERVATIONS = EnvironmentMonitoringPhotoTask.OBSERVATIONS
@@ -386,7 +387,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
         task.send_key_up.assert_called_once_with("f6")
         task.press_key.assert_not_called()
 
-    def test_camera_layout_requires_both_icons_in_the_supplied_frame(self):
+    def test_camera_layout_requires_only_zoom_plus_in_the_supplied_frame(self):
         for escape_present, zoom_present in ((False, False), (True, False), (False, True), (True, True)):
             with self.subTest(escape=escape_present, zoom=zoom_present):
                 task = self.task()
@@ -395,7 +396,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
                 task.find_one.side_effect = lambda feature, present=present, **kwargs: present[feature]
                 self.assertEqual(
                     EnvironmentMonitoringPhotoTask._check_camera_open(task, frame=supplied_frame),
-                    escape_present and zoom_present,
+                    zoom_present,
                 )
                 for detection in task.find_one.call_args_list:
                     self.assertIs(detection.kwargs["frame"], supplied_frame)
@@ -407,7 +408,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
         task = self.task()
         first = task.frame
         second = np.full_like(first, 170)
-        task.find_one.side_effect = lambda feature, *, frame, **kwargs: frame is second or feature == fL.esc
+        task.find_one.side_effect = lambda feature, *, frame, **kwargs: frame is second
 
         def wait(condition, **kwargs):
             self.assertFalse(condition())
@@ -525,7 +526,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
         task.photo_condition_met.return_value = False
         task.wait_until.side_effect = lambda condition, **kwargs: condition()
         self.assertFalse(EnvironmentMonitoringPhotoTask.adjust_photo_view(task))
-        self.assertEqual(task.rotate_photo_view.call_args_list, [call(direction="left")] * 8)
+        self.assertEqual(task.rotate_photo_view.call_args_list, [call(direction="left", step_scale=1.0)] * 8)
         task._wait_camera_open.return_value = True
         result = EnvironmentMonitoringPhotoTask.prepare_photo(task)
         self.assertEqual(result["name"], "蓄水源石虫")
@@ -567,7 +568,7 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
         task.wait_until.side_effect = lambda condition, **kwargs: condition()
         self.assertIs(task.observation_route("环形瀑布"), AnnularWaterfallRoute)
         self.assertTrue(EnvironmentMonitoringPhotoTask.adjust_photo_view(task))
-        task.rotate_photo_view.assert_called_once_with(direction="up")
+        task.rotate_photo_view.assert_called_once_with(direction="up", step_scale=1.0)
 
     def test_slug_navigation_stops_on_cancellation_and_releases_bound_backward_key(self):
         task = self.task()
@@ -633,6 +634,16 @@ class TestEnvironmentMonitoringPhotoFlow(unittest.TestCase):
         self.assertEqual(task.wait_until.call_count, 8)
         task.press_key.assert_not_called()
         task.send_key_down.assert_not_called()
+
+    def test_seven_color_scale_uses_sixteen_half_steps(self):
+        task = self.task()
+        task.navigation = EnvironmentMonitoringPhotoTask.OBSERVATIONS["seven_color_scale"][0](task)
+        task._wait_camera_open.return_value = True
+        task.photo_condition_met.return_value = False
+        task.wait_until.return_value = False
+        self.assertFalse(EnvironmentMonitoringPhotoTask.adjust_photo_view(task))
+        self.assertEqual(task.rotate_photo_view.call_args_list, [call(direction="right", step_scale=0.5)] * 16)
+        self.assertEqual(task.wait_until.call_count, 16)
 
     def test_initial_condition_wait_avoids_rotation(self):
         task = self.task()
