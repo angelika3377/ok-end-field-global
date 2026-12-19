@@ -127,8 +127,13 @@ class _BattleHarness:
     def find_feature(self, **kwargs):
         return True
 
+    settlement_confirmed = BattleMixin.settlement_confirmed
+
     def is_battle_settlement(self):
-        return self.settlement_results.pop(0)
+        settled = self.settlement_results.pop(0)
+        if settled:
+            self.combat = False  # the real result screen hides the combat HUD
+        return settled
 
     def log_info(self, message):
         self.logs.append(message)

@@ -120,6 +120,14 @@ class TestSquadHudDetector(unittest.TestCase):
 
 
 class _ExitHarness:
+    settlement_confirmed = BattleMixin.settlement_confirmed
+
+    def in_combat(self):
+        return False
+
+    def has_global_lv_labels(self):
+        return False
+
     _check_single_exit_condition = BattleMixin._check_single_exit_condition
     is_combat_ended = BattleMixin.is_combat_ended
     is_battle_settlement = BattleMixin.is_battle_settlement

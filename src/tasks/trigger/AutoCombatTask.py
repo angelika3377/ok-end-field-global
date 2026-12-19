@@ -127,7 +127,7 @@ class AutoCombatTask(BattleMixin, TriggerTask):
 
     def run(self):
         self.check_resolution()
-        if self.is_battle_settlement():
+        if self.settlement_confirmed():
             self._combat_hud_clear_since = None
         elif self._awaiting_clear_combat_hud:
             if self.in_combat():

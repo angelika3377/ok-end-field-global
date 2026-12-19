@@ -118,6 +118,7 @@ TEST_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
         "Combat runtime decisions",
         (
             "TestAutoCombat.py",
+            "TestBattleExitDetection.py",
             "TestCombatStartupWait.py",
             "TestCombatPresenceLifecycle.py",
             "TestSquadHudDetector.py",
