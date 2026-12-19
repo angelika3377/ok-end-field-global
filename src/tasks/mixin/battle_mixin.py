@@ -1763,6 +1763,7 @@ class BattleMixin(BaseEfTask):
         start_time = self.active_time()
         deadline = start_time + 420
         last_battle_time = None
+        waiting_for_wave = False
         daily_host = getattr(getattr(self, "daily_runner", None), "task", None)
         burst_delay = daily_host.config.get(KEY_DAILY_BURST_DELAY, 0) if daily_host is not None else 0
 
@@ -1787,13 +1788,24 @@ class BattleMixin(BaseEfTask):
                     return True
 
             # 检测战斗
-            battle_detected = AutoCombatLogic(self).run(
+            if waiting_for_wave:
+                # The skill bar can stay full after victory. Require a real target.
+                if self.probe_enemy_presence() != EnemyPresence.PRESENT:
+                    self.sleep(0.15)
+                    continue
+                self.log_info("Enemy HP detected again. Resuming combat.")
+                waiting_for_wave = False
+
+            logic = AutoCombatLogic(self)
+            logic.watch_waves = not no_battle
+            battle_detected = logic.run(
                 burst_delay=burst_delay,
                 no_battle=no_battle,
                 deadline=deadline,
             )
 
             if battle_detected:
+                waiting_for_wave = logic.waiting_for_wave
                 last_battle_time = self.active_time()
                 burst_delay = 0
             else:

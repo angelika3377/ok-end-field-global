@@ -17,6 +17,7 @@ from src.core.BattleConfig import (
 )
 from src.core.learning.policy import without_learning
 from src.core.rotation_ast import iter_actions, normalize_ast
+from src.data.combat_observation import EnemyPresence
 from src.data.FeatureList import FeatureList as fL
 from src.data.skill_allowlist import generate_skill_sequence
 from src.data.skill_rotation import (
@@ -24,6 +25,7 @@ from src.data.skill_rotation import (
     generate_damage_rotation,
     rotate_auto_rotation_for_current,
 )
+from src.image.enemy_health_probe import reset_enemy_presence_probe
 from src.image.recommend_skill_detector import get_recommend_skill_detector
 from src.tasks.onetime.TimedCombatLogic import TimedCombatLogic
 
@@ -163,6 +165,25 @@ class AutoCombatLogic:
             task.log_info(f"自动排轴已生成（可重复循环）: {self.auto_rotation_sequence}")
         return skill_sequence
 
+    watch_waves = False
+    waiting_for_wave = False
+
+    def _wave_cleared(self, now):
+        task = self.task
+        state = task.probe_enemy_presence()
+        if state == EnemyPresence.PRESENT:
+            self._enemy_seen = True
+            self._last_enemy = now
+            return False
+        # Partial scans, hidden HUDs and ultimate animations cannot confirm a clear.
+        if not self._enemy_seen or state != EnemyPresence.ABSENT:
+            return False
+        ult = getattr(task, "_last_ult_release_time", 0)
+        if ult and now - ult < task.ULT_EXIT_DELAY:
+            self._last_enemy = now
+            return False
+        return now - self._last_enemy >= 6 and task.has_team_hud() is True
+
     def _poll_combat_exit(self, now):
         if now < self._next_exit_check_time:
             return False
@@ -172,7 +193,13 @@ class AutoCombatLogic:
         self._exit_pending = bool(task._check_single_exit_condition())
         if self._exit_pending and task.debug:
             task.screenshot("out_of_combat")
-        return task.is_combat_ended(self._exit_pending)
+        if task.is_combat_ended(self._exit_pending):
+            return True
+        if self.watch_waves and not self._exit_pending and self._wave_cleared(now):
+            self.waiting_for_wave = True
+            task.log_info("Enemy HP absent for 6s after confirmed contact. Pausing for next wave.")
+            return True
+        return False
 
     def _sync_normal_attack_hold(self):
         if self._normal_attack_hold_enabled and not self._exit_pending:
@@ -549,6 +576,10 @@ class AutoCombatLogic:
         task._squad_hud_absent_since = None
         self._exit_pending = False
         self._next_exit_check_time = combat_enter_time
+        if self.watch_waves:
+            reset_enemy_presence_probe(task)
+            self._enemy_seen = False
+            self.waiting_for_wave = False
         self._last_search_time = combat_enter_time - 1.0
 
         # 初始化普通战斗配置属性（排轴与普通模式共用）

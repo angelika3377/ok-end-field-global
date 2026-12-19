@@ -493,6 +493,7 @@ class TestStateDrivenWaits(unittest.TestCase):
     @patch("src.tasks.mixin.battle_mixin.AutoCombatLogic")
     def test_battle_restarts_when_combat_returns_during_settlement_wait(self, combat_logic):
         combat_logic.return_value.run.side_effect = [True, True]
+        combat_logic.return_value.waiting_for_wave = False
         task = _BattleHarness()
         task.combat = True
         task.settlement_results = [False, True]
