@@ -12,6 +12,7 @@ _ENGLISH_EMPTY_MAIL = re.compile(
     r"|Mailbox\s+is\s+empty|All\s+attachments\s+claimed)\b",
     re.IGNORECASE,
 )
+_OPEN_ATTEMPTS = 3
 
 
 class MailTask(Common):
@@ -25,14 +26,25 @@ class MailTask(Common):
         self.group_icon = FluentIcon.CALENDAR
         self.description = "前往「邮箱」领取全部邮件附件。"
 
+    def _open_english_mailbox(self):
+        """Press K until the mailbox shows; the game can drop the key right after a menu closes."""
+        for attempt in range(1, _OPEN_ATTEMPTS + 1):
+            self.press_key("k")
+            if self.wait_ocr(match=_ENGLISH_MAILBOX, box=self.box_of_screen(0.01, 0.015, 0.35, 0.16), time_out=5):
+                return True
+            if attempt == _OPEN_ATTEMPTS or not self.in_world():
+                # Another K could close a mailbox that is open but was not recognized.
+                return False
+            self.log_info(f"Mailbox did not open, retrying ({attempt}/{_OPEN_ATTEMPTS - 1})")
+        return False
+
     def claim_mail(self):
         self.info_set("current_task", "claim_delivery_rewards")
         self.log_info("开始收邮件")
-        self.press_key("k")
         english = self.lang.locale == "en_US"
-        if english and not self.wait_ocr(
-            match=_ENGLISH_MAILBOX, box=self.box_of_screen(0.01, 0.015, 0.35, 0.16), time_out=5
-        ):
+        if not english:
+            self.press_key("k")
+        elif not self._open_english_mailbox():
             self.mark_task_failure("Mailbox did not open")
             return False
 
