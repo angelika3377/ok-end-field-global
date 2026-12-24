@@ -89,5 +89,31 @@
       520,
       107
     ]
+  },
+  {
+    "fixture": "four_global_out_of_combat.png",
+    "source": "enemy_presence_20261224_213138_025732_000016_unknown.png",
+    "source_width": 1920,
+    "source_height": 1080,
+    "source_sha256": "d3e62b1b80991db93aefdb5812633772ddcb5ca84044a5d3bee677cc32f7e42e",
+    "canonical_crop": [
+      0,
+      900,
+      520,
+      107
+    ]
+  },
+  {
+    "fixture": "four_global_combat.png",
+    "source": "20261224_213746_DailyTask_FailTask_⭐刷体力_original.png",
+    "source_width": 1920,
+    "source_height": 1080,
+    "source_sha256": "174ee7e2a9bfa69bf658b148ae9126f90eed03c885e1e7c087aa7d209612efdf",
+    "canonical_crop": [
+      0,
+      900,
+      520,
+      107
+    ]
   }
 ]

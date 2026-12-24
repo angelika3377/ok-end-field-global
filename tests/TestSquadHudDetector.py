@@ -131,9 +131,6 @@ class _ExitHarness:
     def in_combat(self):
         return False
 
-    def has_global_lv_labels(self):
-        return False
-
     _check_single_exit_condition = BattleMixin._check_single_exit_condition
     is_combat_ended = BattleMixin.is_combat_ended
     is_battle_settlement = BattleMixin.is_battle_settlement
@@ -242,9 +239,10 @@ class TestOcrLv(unittest.TestCase):
                 mask_function=lambda mat: isolate_by_hsv_ranges(mat, HSVRange.WHITE, invert=True),
             )
 
-        for name in ("two_alive", "three_alive", "four_two_markers", "four_one_dead"):
+        for name in ("two_alive", "three_alive", "four_two_markers", "four_one_dead", "four_global_combat"):
             with self.subTest(name=name):
                 self.assertFalse(matches(fixture_frame(name)))
+        self.assertTrue(matches(fixture_frame("four_global_out_of_combat")))
 
     def test_both_templates_probed_and_either_hit_is_true(self):
         for matched in ({fL.battle_lv}, {fL.battle_lv_intl}, set()):
