@@ -209,11 +209,6 @@ def _load_char_name_map() -> dict[str, str]:
     return _char_name_map
 
 
-# Left edge of the level label on each squad portrait, as a fraction of screen width.
-GLOBAL_LV_SLOT_X = (0.0214, 0.0823, 0.1432, 0.2042)
-GLOBAL_LV_THRESHOLD = 0.5
-
-
 class BattleMixin(BaseEfTask):
     """
     自动战斗 Mixin。
@@ -1473,7 +1468,7 @@ class BattleMixin(BaseEfTask):
 
         # LV retains its original meaning: already outside combat, including
         # when the squad still has visible portraits/death placeholders.
-        if self.ocr_lv() or self.has_global_lv_labels():
+        if self.ocr_lv():
             self.log_info("退出检查通过: 检测到 LV")
             self._squad_hud_absent_since = None
             return True
@@ -1495,33 +1490,18 @@ class BattleMixin(BaseEfTask):
     def ocr_lv(self):
         """
         检测是否出现 LV 或等级 UI。
-        """
 
+        国际服（GRYPHLINK 客户端）左下角等级文字是「Lv.」（小写 v 加句点），
+        与国服大写「LV」不同，因此两套模板任一命中都算出现等级 UI。
+        """
         return bool(
             self.find_one(
-                fL.battle_lv,
+                [fL.battle_lv, fL.battle_lv_intl],
                 mask_function=self.make_hsv_isolator(hR.WHITE, invert=True),
                 threshold=0.7,
                 box=self.box_of_screen(0.02, 0.89, 0.23, 0.93),
             )
         )
-
-    def has_global_lv_labels(self):
-        """Out-of-combat level labels on the Global client.
-
-        The template is the CN "LV"; Global draws "Lv.", which only scores about
-        0.46-0.60 (other screens stay at or below 0.40). The lower threshold is safe
-        because two portraits must match while the skill bar is gone.
-        """
-        if self.get_skill_bar_count() >= 1:
-            return False
-        white = self.make_hsv_isolator(hR.WHITE, invert=True)
-        matched = 0
-        for x in GLOBAL_LV_SLOT_X:
-            box = self.box_of_screen(x - 0.006, 0.89, x + 0.016, 0.93)
-            if self.find_one(fL.battle_lv, mask_function=white, threshold=GLOBAL_LV_THRESHOLD, box=box):
-                matched += 1
-        return matched >= 2
 
     def wait_in_combat(self, time_out=3, click=False):
         """
