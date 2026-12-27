@@ -4,6 +4,7 @@ from threading import Lock
 
 from ok import BaseTask, Logger, TaskDisabledException, TriggerTask
 
+from src.data.combat_observation import EnemyPresence
 from src.icons import Icons
 from src.image.enemy_health_probe import KEY_SAVE_ENEMY_PRESENCE_FRAMES
 from src.tasks.mixin.battle_mixin import BattleMixin
@@ -42,6 +43,7 @@ class AutoCombatTask(BattleMixin, TriggerTask):
         self._combat_logic = AutoCombatLogic(self)
         self._awaiting_clear_combat_hud = False
         self._combat_hud_clear_since = None
+        self._candidate_since = None
 
         self._hotkey_listener = None
         self._hotkey_lock = Lock()
@@ -122,24 +124,46 @@ class AutoCombatTask(BattleMixin, TriggerTask):
                 self._resume_from_hotkey()
 
     def _resume_from_hotkey(self):
+        self._awaiting_clear_combat_hud = False
+        self._combat_hud_clear_since = None
+        self._candidate_since = None
         BaseTask.enable(self)
         self.log_info("Alt+A pressed. AutoCombat enabled for this session.")
 
     def run(self):
         self.check_resolution()
         if self.settlement_confirmed():
+            self._candidate_since = None
             self._combat_hud_clear_since = None
-        elif self._awaiting_clear_combat_hud:
-            if self.in_combat():
-                self._combat_hud_clear_since = None
-            elif self._combat_hud_clear_since is None:
-                self._combat_hud_clear_since = self.active_time()
-            elif self.active_time() - self._combat_hud_clear_since >= 0.75:
-                self._awaiting_clear_combat_hud = False
-                self._combat_hud_clear_since = None
-        else:
-            # The old skill bar and squad portraits can outlive the result screen.
-            if self._combat_logic.run():
-                self._awaiting_clear_combat_hud = True
+            self.sleep(0.5)
             return
-        self.sleep(0.5)
+
+        now = self.active_time()
+        if not self.in_combat():
+            self._candidate_since = None
+            if self._awaiting_clear_combat_hud:
+                if self._combat_hud_clear_since is None:
+                    self._combat_hud_clear_since = now
+                elif now - self._combat_hud_clear_since >= 0.75:
+                    self._awaiting_clear_combat_hud = False
+            self.sleep(0.25)
+            return
+
+        self._combat_hud_clear_since = None
+        if self._candidate_since is None:
+            self._candidate_since = now
+            self.log_info("Combat HUD detected. Checking for enemy HP.")
+        if self.probe_enemy_presence() == EnemyPresence.PRESENT:
+            self.log_info("Enemy HP confirmed. Starting AutoCombat.")
+        elif self._awaiting_clear_combat_hud or now - self._candidate_since < 5:
+            # Keep scanning even if the arena never removes the team HUD.
+            self.sleep(0.15)
+            return
+        else:
+            # Preserve entry for enemies with unreadable bars after a stable HUD.
+            self.log_info("Stable combat HUD for 5s. Starting without confirmed enemy HP.")
+
+        self._candidate_since = None
+        self._awaiting_clear_combat_hud = False
+        if self._combat_logic.run():
+            self._awaiting_clear_combat_hud = True
