@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-
 from ok import Box
 from ok.feature.FeatureSet import FeatureSet
 

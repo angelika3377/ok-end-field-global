@@ -36,6 +36,8 @@ from src.tasks.navigation.mixin.zip_line_mixin import ZipLineMixin
 MAX_STORAGE_TICKET = 1000
 ONE_MEDICINE_RESTORE_ENERGY = 40
 DOUBLE_REWARD_LABEL = re.compile(r"\bdouble\s+(?:the\s+)?rewards?\b|[双雙]倍(?:[奖獎][励勵]|[获獲]得)", re.IGNORECASE)
+# 覆盖淤积点交互菜单的两行完整文字，避免 720p 下截断文字导致 OCR 漏检。
+GATHER_INTERACTION_OCR_BOX = (0.679, 0.620, 0.800, 0.769)
 
 
 @dataclass
@@ -74,6 +76,7 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
     PRE_ENTER_TEAM_SWITCH_NONE = "不换队伍"
     PRE_ENTER_TEAM_SWITCH_TEAM_OPTIONS: ClassVar[list[str]] = ["1", "2", "3", "4", "5"]
     CFG_USE_LIMITED_STAMINA_POTION = "消耗限时体力药"
+    CFG_DOUBLE_CLAIM = "优先双倍领取"
     CFG_STAMINA_START_DATE = "刷体力开始日期"
     CFG_STAMINA_CONTINUE_COUNT = "体力刷完后继续刷取次数"
 
@@ -105,12 +108,18 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
                 "刷本序列": [],  # 为空表示不启用自动轮换
                 "仅站桩": False,
                 self.CFG_STAMINA_CONTINUE_COUNT: 0,
+                self.CFG_DOUBLE_CLAIM: True,
                 self.CFG_PRE_ENTER_TEAM_SWITCH: self.PRE_ENTER_TEAM_SWITCH_NONE,
             }
         )
         self.default_config_group.update(
             {
-                "体力本配置": [self.CFG_STAGE_REWARD_TIER, self.CFG_STAMINA_START_DATE, "刷本序列"],
+                "体力本配置": [
+                    self.CFG_DOUBLE_CLAIM,
+                    self.CFG_STAGE_REWARD_TIER,
+                    self.CFG_STAMINA_START_DATE,
+                    "刷本序列",
+                ],
                 "淤积点相关选项": ["仅站桩", self.CFG_STAMINA_CONTINUE_COUNT],
                 "战斗相关选项": [
                     self.CFG_PRE_ENTER_TEAM_SWITCH,
@@ -587,7 +596,7 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
             return bool(
                 self.navigate_until_target(
                     target=self.lang.daily_battle_mixin.k_bfe73e18,
-                    box=self.box_of_screen(0.679, 0.620, 0.714, 0.769),
+                    box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
                     nav=[fL.gather_icon_out_map2, fL.gather_icon_out_map],
                     time_out=60,
                     nav_disappears_on_arrival=True,
@@ -603,7 +612,7 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
         if (not via_zipline) or (
             not self.wait_ocr(
                 match=arrival_match,
-                box=self.box_of_screen(0.679, 0.620, 0.714, 0.769),
+                box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
                 time_out=3,
                 raise_if_not_found=False,
             )
@@ -626,11 +635,15 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
         self.battle_ctx.enter_text = "挑战"
         if not self.navigate_to_gather():
             return False
-        if self.wait_ocr(match=self.lang.daily_battle_mixin.k_b8a81b7a, box=self.box.bottom_right, time_out=1):
+        if self.wait_ocr(
+            match=self.lang.daily_battle_mixin.k_b8a81b7a,
+            box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
+            time_out=1,
+        ):
             self.log_info("放弃未领取的奖励")
             self.wait_click_ocr(
                 match=self.lang.daily_battle_mixin.k_b8a81b7a,
-                box=self.box.bottom_right,
+                box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
                 time_out=5,
                 recheck_time=1,
                 alt=True,
@@ -703,18 +716,24 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
         if need_navigation and not self.navigate_until_target(
             target=self.lang.daily_battle_mixin.k_39d12e73_1,
             nav=[fL.gather_icon_out_map, fL.gather_icon_out_map2],
-            box=self.box_of_screen(0.679, 0.620, 0.714, 0.769),
+            box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
             time_out=60,
             nav_disappears_on_arrival=True,
             detection_mode="parallel",
         ):
             return False
-        result = self.wait_ocr(match=re.compile(click_key), box=self.box.bottom_right, time_out=5)
+        result = self.wait_ocr(
+            match=re.compile(click_key), box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX), time_out=5
+        )
         if not result:
             self.mark_task_failure(f"二次寻路失败：没有找到『{click_key}』按钮")
             return False
         if not self.wait_click_ocr(
-            match=re.compile(click_key), box=self.box.bottom_right, time_out=5, recheck_time=1, alt=True
+            match=re.compile(click_key),
+            box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
+            time_out=5,
+            recheck_time=1,
+            alt=True,
         ):
             self.mark_task_failure(f"二次寻路失败：没有找到『{click_key}奖励』按钮")
             return False
@@ -1054,8 +1073,11 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
         )
         marker_kind = "feature" if is_gather else "yolo"
         observations.track(marker_kind, end_feature_name)
-        observations.track("ocr", click_key)
-        observations.track("ocr", re.compile(click_key))
+        # 淤积点领取与放弃共用交互图标，必须按文字区分。
+        target = re.compile(click_key) if is_gather else fL.space_get_claim
+        observations.track("ocr" if is_gather else "feature", target)
+        if is_gather:
+            observations.track("ocr", click_key)
 
         def detect_marker():
             if use_yolo:
@@ -1078,12 +1100,19 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
             if not self.battle_ctx.is_extra_mode and self.find_one(feature=fL.get_claim_page):
                 return True
 
-            def check():
-                return self.wait_ocr(
-                    match=re.compile(click_key),
-                    time_out=1,
-                    box=self.box.bottom_right,
+            def check(time_out=1, settle_time=-1):
+                if not is_gather:
+                    return self.wait_feature(
+                        feature=target, vertical_variance=0.08, time_out=time_out, settle_time=settle_time
+                    )
+                hits = self.wait_ocr(
+                    match=target,
+                    box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX),
+                    time_out=time_out,
+                    settle_time=settle_time,
+                    log=True,
                 )
+                return hits[0] if hits else None
 
             result = check()
             if deep_search and (not result):
@@ -1092,17 +1121,12 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
             if result:
                 # 战斗结束瞬间界面可能仍在变化，『领取/放弃』按钮可能只是闪现。
                 # 只有按钮稳定持续显示才点击，避免点击落空后直接跳过后续寻路逻辑。
-                stable = self.wait_ocr(
-                    match=re.compile(click_key),
-                    box=self.box.bottom_right,
-                    time_out=3,
-                    settle_time=2,
-                )
+                stable = check(time_out=3, settle_time=2)
                 if not stable:
                     self.log_info(f"『{click_key}』按钮未稳定显示，跳过直接点击，继续寻路")
                     return False
                 if self.battle_ctx.is_extra_mode:
-                    self.click_with_alt(stable[0])
+                    self.click_with_alt(stable)
                     self.click_confirm()
                     self.log_info("已放弃未领取的奖励")
                     return True
@@ -1110,7 +1134,7 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
                 def click_claim():
                     prompt = check()
                     if prompt:
-                        self.click_with_alt(prompt[0])
+                        self.click_with_alt(prompt)
                     else:
                         self.log_info("未识别到领取提示，跳过点击")
 
@@ -1209,12 +1233,13 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
                 raise_if_fail=False,
             )
             if target_aligned and not self.navigate_until_target(
-                target=re.compile(click_key),
+                target=target,
                 nav=end_feature_name,
                 nav_is_yolo=use_yolo,
-                target_is_ocr=True,
+                target_is_ocr=is_gather,
+                target_vertical_variance=0.08,
                 time_out=60,
-                box=self.box_of_screen(0.679, 0.620, 0.714, 0.769),
+                box=self.box_of_screen(*GATHER_INTERACTION_OCR_BOX) if is_gather else None,
                 max_run_time=1,
             ):
                 raise RuntimeError("导航奖励点失败")
@@ -1324,7 +1349,8 @@ class BattleTask(Common, MapMixin, ZipLineMixin, BattleMixin):
         sanity = self.battle_ctx.left_ticket
         if sanity < base_cost:
             return 0
-        if sanity >= double_cost and self._select_double_reward(double_cost):
+        prefer_double = self.config.get(self.CFG_DOUBLE_CLAIM, True)
+        if prefer_double and sanity >= double_cost and self._select_double_reward(double_cost):
             need_ticket_number = double_cost
             self.log_info(f"Double Rewards selected. Sanity cost: {double_cost}")
         elif self._select_standard_reward(base_cost):
