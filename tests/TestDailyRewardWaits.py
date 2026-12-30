@@ -1,4 +1,7 @@
+import json
+import re
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from src.tasks.onetime.DailyRewardTask import DailyRewardTask
@@ -76,6 +79,26 @@ class TestDailyRewardWaits(unittest.TestCase):
         self.assertTrue(task.claim_daily_rewards())
 
         self.assertEqual(task.popup_waits, 1)
+
+
+class TestPassMissionTextsGlobal(unittest.TestCase):
+    """The Pass Missions page must be readable on the English client."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / "assets" / "lang" / "daily_routine_mixin.json"
+        cls.lang = json.loads(path.read_text(encoding="utf-8"))
+
+    def _pattern(self, key):
+        return re.compile(self.lang[key]["en_US"]["pattern"])
+
+    def test_mission_tabs_are_matched(self):
+        pattern = self._pattern("k_105cdd5a")
+        for tab in ("Weekly Missions", "Current Missions", "Event Missions", "Speed Up Mission"):
+            self.assertIsNotNone(pattern.search(tab), tab)
+
+    def test_mission_claim_button_is_matched(self):
+        self.assertIsNotNone(self._pattern("k_3ecdd4bb").search("Claim All"))
 
 
 if __name__ == "__main__":
