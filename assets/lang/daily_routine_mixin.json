@@ -7,7 +7,7 @@
       "pattern": "任務$"
     },
     "en_US": {
-      "pattern": "Task$"
+      "pattern": "Missions?$"
     },
     "ja_JP": {
       "pattern": "タスク$"
@@ -1139,7 +1139,7 @@
       "pattern": "鍵領取"
     },
     "en_US": {
-      "pattern": "Key to receive"
+      "pattern": "Claim All"
     },
     "ja_JP": {
       "pattern": "受け取るキー"
